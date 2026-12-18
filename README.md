@@ -1,124 +1,177 @@
-# GI Endoscopy Image Classification
+<h1 align="center">GI Endoscopy Image Classification</h1>
 
-A deep learning project that looks at a gastrointestinal endoscopy image and decides which of 8 categories it belongs to. It also reports how confident it is, so that doubtful predictions can be sent to a person instead of being trusted blindly.
+<p align="center">
+  Compare two deep learning models on eight types of gastrointestinal endoscopy images and flag low-confidence predictions for review.
+</p>
 
-The project trains two models (ResNet101V2 and EfficientNetB3) on the public Kvasir dataset, tests them with a leakage-aware split, and includes a Streamlit app where you can upload an image and see the prediction, the confidence and a set of charts.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/TensorFlow-FF6F00?logo=tensorflow&logoColor=white" alt="TensorFlow">
+  <img src="https://img.shields.io/badge/Keras-D00000?logo=keras&logoColor=white" alt="Keras">
+  <img src="https://img.shields.io/badge/Streamlit-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit">
+  <img src="https://img.shields.io/badge/Kaggle-20BEFF?logo=kaggle&logoColor=white" alt="Kaggle">
+</p>
 
-This is a research prototype. It is not a medical device and must not be used for clinical decisions.
+<!-- Add a screenshot of the dashboard here.
+<p align="center"><img src="./assets/demo.png" alt="Dashboard showing a predicted image class, confidence score, and review flag" width="800"></p>
+-->
 
-## Why this exists
+> [!WARNING]
+> This research prototype has no clinical validation. It is not a medical device and must not be used for diagnosis or clinical decisions.
 
-Endoscopy produces thousands of images, and reading them is slow and tiring. A model that can sort images and flag the uncertain ones could help a specialist spend their time where it matters.
+## Contents
 
-Plenty of papers report accuracy on this dataset, but many of them split the data randomly. Endoscopy frames taken moments apart look almost identical, so a random split can put a near copy of a test image into the training set. The model then looks better than it really is. The main point of this project is a more careful evaluation:
+- [About](#about)
+- [Results](#results)
+- [Dataset](#dataset)
+- [How training works](#how-training-works)
+- [Tech stack](#tech-stack)
+- [Project structure](#project-structure)
+- [Running it locally](#running-it-locally)
+- [Limitations](#limitations)
+- [Credits and licensing](#credits-and-licensing)
+- [Author](#author)
 
-- near-duplicate images are found with perceptual hashing and kept together on one side of the split
-- the test set is used once, at the very end
-- results come with confidence intervals, macro-F1 and a calibration measure (ECE), not just accuracy
+## About
 
-## The 8 classes
+Upload an endoscopy image to the Streamlit dashboard to see its predicted class, confidence score, and charts. You can run **ResNet101V2**, **EfficientNetB3**, or both. Set a confidence threshold to flag uncertain predictions for human review.
 
-dyed-lifted-polyps, dyed-resection-margins, esophagitis, normal-cecum, normal-pylorus, normal-z-line, polyps, ulcerative-colitis
+The project also explores a problem with evaluating endoscopy classifiers. Frames captured moments apart can look almost identical. A random split can put one frame in training and a near copy in testing, making accuracy look better than it would on unfamiliar images.
 
-The dataset has 4,000 images, 500 per class, split 70 / 15 / 15 into training, validation and testing (603 test images).
-
-## What is in this repository
-
-| File | What it does |
-| --- | --- |
-| `gi_pipeline.ipynb` | The full training pipeline as a notebook (one code cell). Built for Kaggle. |
-| `gi_pipeline_cell.py` | The same pipeline as a plain Python file. |
-| `app.py` | Streamlit dashboard: upload an image, get the prediction, confidence and charts. |
-| `test_dashboard.py` | A smaller Streamlit page that only shows the prediction and confidence for one image. |
-| `test.py` | A command line test. Opens a file picker, then prints the predicted class and confidence. |
-| `requirements.txt` | Python packages needed to run the apps. |
-
-The trained models (`*.keras`) are not stored in the repository because they are large and GitHub rejects files over 100 MB. See the section on models below.
-
-## How the training works
-
-1. The notebook downloads the dataset from Kaggle automatically.
-2. Every image gets a 64-bit perceptual hash. Images whose hashes differ by 4 bits or fewer are linked into groups.
-3. A stratified, group-aware split (20 folds, seed 42) puts each group entirely into training, validation or test. The code checks that no group appears in two of them.
-4. Each model starts from ImageNet weights and gets a new head: pooling, batch norm, dropout, a 256 unit swish layer, dropout, then an 8-way softmax.
-5. Stage 1 trains only the head with the backbone frozen (learning rate 1e-3, up to 10 epochs).
-6. Stage 2 unfreezes the backbone except the batch norm layers and trains at a lower rate (1e-4, up to 40 epochs) with early stopping and learning rate reduction.
-7. Other settings: AdamW with weight decay 1e-4, label smoothing 0.05, data augmentation on training images only, mixed precision, batch size 32 per GPU.
-8. The test set is evaluated once, plainly and with flip test-time augmentation. The notebook saves the models, training curves, confusion matrices, the split file and `results.json`, then zips everything into `gi_results.zip`.
+To reduce this risk, the training pipeline groups visually similar images before splitting the data. Each group stays entirely within one split, and the test set is reserved for the final evaluation.
 
 ## Results
 
-One run, one split, tested on 603 unseen images.
+On **603 held-out images**, ResNet101V2 classified just **one more image correctly** than EfficientNetB3. Their accuracy intervals overlap almost completely. EfficientNetB3 achieved similar results with roughly a quarter of the parameters.
 
-| | ResNet101V2 | EfficientNetB3 |
-| --- | --- | --- |
-| Accuracy (plain) | 93.70% | 93.53% |
-| Accuracy (flip TTA) | 94.03% | 93.86% |
-| 95% interval (flip TTA) | 91.85 to 95.66 | 91.66 to 95.52 |
-| Macro-F1 (flip TTA) | 0.9398 | 0.9384 |
-| ECE (plain) | 0.0308 | 0.0329 |
+| Metric | ResNet101V2 | EfficientNetB3 |
+| :--- | ---: | ---: |
+| Parameters (approx.) | 44 million | 12 million |
+| Accuracy without augmentation | 93.70% | 93.53% |
+| Accuracy with flip TTA | **94.03%** | **93.86%** |
+| 95% confidence interval with flip TTA | 91.85%–95.66% | 91.66%–95.52% |
+| Macro-F1 with flip TTA | 0.9398 | 0.9384 |
+| Expected calibration error without augmentation | 0.0308 | 0.0329 |
 
-The two models are effectively tied. They differ by one image out of 603 and the intervals overlap almost completely. EfficientNetB3 has roughly four times fewer parameters (about 12 million against about 44 million).
+**Flip test-time augmentation (TTA)** averages predictions for an image and its flipped version. It improved accuracy by 0.33 percentage points for both models, though confidence scores became slightly less well calibrated.
 
-Flip averaging raised accuracy slightly but made the confidence values a little less well calibrated.
+**Macro-F1** gives each class equal weight. **Expected calibration error (ECE)** measures how closely confidence scores match observed accuracy. Lower ECE indicates better calibration.
 
-## Running it
+## Dataset
 
-You need Python 3.10 or newer.
+The public **Kvasir** dataset contains **4,000 images**, with **500 images per class**.
 
+| Group | Class labels |
+| :--- | :--- |
+| Normal anatomical landmarks | `normal-cecum`, `normal-pylorus`, `normal-z-line` |
+| Findings | `esophagitis`, `polyps`, `ulcerative-colitis` |
+| Procedure-related images | `dyed-lifted-polyps`, `dyed-resection-margins` |
+
+The split targets **70% training**, **15% validation**, and **15% testing**. Keeping similar frames together produced a final test set of 603 images.
+
+## How training works
+
+1. **Download the data.** The Kaggle notebook downloads the dataset automatically.
+2. **Group similar frames.** The pipeline computes a 64-bit perceptual hash for each image. It links images whose hashes differ by four bits or fewer into groups.
+3. **Create the splits.** A stratified, group-aware split uses 20 folds and seed 42. The pipeline checks that no group appears in more than one split.
+4. **Build the classifiers.** Both models start with ImageNet weights. A new classification head applies pooling, batch normalization, dropout, a 256-unit Swish layer, another dropout layer, and an eight-class softmax.
+5. **Train in two stages.** The first stage trains the classification head. The second fine-tunes the backbone with early stopping and learning-rate reduction.
+6. **Evaluate and export.** A single final evaluation compares plain predictions with flip TTA. The notebook saves the models, training curves, confusion matrices, split file, and `results.json` in `gi_results.zip`.
+
+| Stage | Trainable layers | Initial learning rate | Maximum epochs |
+| :--- | :--- | ---: | ---: |
+| 1. Train the head | Classification head only | `1e-3` | 10 |
+| 2. Fine-tune | Head and backbone, with batch normalization frozen | `1e-4` | 40 |
+
+Training uses AdamW with `1e-4` weight decay, label smoothing of `0.05`, mixed precision, and a batch size of 32 per GPU. Only training images receive augmentation during fitting.
+
+## Tech stack
+
+| Part | Tool |
+| :--- | :--- |
+| Language | Python |
+| Deep learning | TensorFlow, Keras |
+| Pretrained models | ResNet101V2 and EfficientNetB3 with ImageNet weights |
+| Image grouping | Perceptual hashing |
+| Training environment | Kaggle GPU notebook |
+| Dashboard | Streamlit |
+
+## Project structure
+
+| File | What it does |
+| :--- | :--- |
+| [`gi_pipeline.ipynb`](./gi_pipeline.ipynb) | Runs the full training and evaluation pipeline in one Kaggle notebook cell |
+| [`gi_pipeline_cell.py`](./gi_pipeline_cell.py) | Provides the same pipeline as a Python script |
+| [`app.py`](./app.py) | Runs the dashboard with model selection, charts, and review flags |
+| [`test_dashboard.py`](./test_dashboard.py) | Shows the predicted class and confidence for one image |
+| [`test.py`](./test.py) | Opens a file picker and prints the prediction and confidence in the terminal |
+| [`requirements.txt`](./requirements.txt) | Lists the packages needed to run the apps |
+
+## Running it locally
+
+You need **Python 3.10 or newer** and the trained model files. The repository omits the large `.keras` files. If you already have `gi_results.zip`, skip the training step.
+
+### 1. Train the models on Kaggle
+
+Open [`gi_pipeline.ipynb`](./gi_pipeline.ipynb) on Kaggle, enable a GPU, and run the single code cell. The notebook trains both models and writes the results to `/kaggle/working/gi_results`.
+
+Download `gi_results.zip` from the notebook outputs.
+
+### 2. Set up the local app
+
+Extract the archive. Place the `*_final.keras` files directly beside `app.py`, or put the extracted `gi_results/` folder beside it.
+
+From the repository root, install the dependencies.
+
+```bash
+python -m pip install -r requirements.txt
 ```
-pip install -r requirements.txt
+
+### 3. Launch the dashboard
+
+```bash
+python -m streamlit run app.py
 ```
 
-If loading a model fails with an error about `quantization_config`, upgrade Keras and TensorFlow. The models were trained on a newer Keras than some local installs have.
+Choose one or both models in the sidebar, set the review threshold, and upload an image. When both models are selected, the app averages their class probabilities. If the resulting confidence falls below your threshold, the app flags the prediction for human review.
 
-```
-pip install --upgrade keras tensorflow
-```
+> [!TIP]
+> If a model fails to load with a `quantization_config` error, your local Keras version may be older than the training environment. Try upgrading both packages with `python -m pip install --upgrade keras tensorflow`.
 
-### Training
+### 4. Try the simpler interfaces
 
-Open `gi_pipeline.ipynb` on Kaggle, turn on a GPU, and run the cell. It downloads the data and trains both models. Outputs are written to `/kaggle/working/gi_results` and zipped for download.
+For a minimal Streamlit page with a single prediction and confidence score, run the following command.
 
-### Models
-
-Download `gi_results.zip` from your Kaggle run, extract it, and place the `*_final.keras` files (or the whole `gi_results` folder) next to `app.py`.
-
-### The dashboard
-
-```
-streamlit run app.py
+```bash
+python -m streamlit run test_dashboard.py
 ```
 
-Pick the model or models in the sidebar, upload an image, and open the tabs. If you select both models, their probabilities are averaged. You can also set a review threshold: predictions with confidence below it are flagged for human review.
+For terminal output, run the file picker on a computer with a desktop environment.
 
-### The simple tests
-
-```
-streamlit run test_dashboard.py
+```bash
 python test.py
 ```
 
-`test.py` opens a file dialog, so it needs a desktop environment.
-
 ## Limitations
 
-- One dataset, one split and one training run per model, so run to run variation was not measured.
-- No testing on images from other hospitals, cameras or patients.
-- The model only knows 8 classes. An unrelated image will still get one of them, usually with lower confidence.
-- Near-duplicates are grouped, not removed, so look-alike frames still exist inside the test set. The true uncertainty may be a bit wider than the reported intervals.
-- No clinical validation.
+- **Repeatability.** Each model was trained once on one split. Variation across runs and splits remains unknown.
+- **Generalization.** The models have not been independently tested on images from other hospitals, cameras, or patient populations.
+- **Unrelated images.** Every input receives one of the eight labels. A confidence threshold cannot reliably screen out unrelated images.
+- **Uncertainty.** Similar frames can still appear together within the test set. The reported confidence intervals may therefore be too narrow.
+- **Clinical use.** The project has not undergone clinical validation.
 
-## Dataset and credits
+## Credits and licensing
 
-Kvasir: Pogorelov, K., et al. (2017). KVASIR: A multi-class image dataset for computer aided gastrointestinal disease detection. Proceedings of ACM MMSys. Please check the dataset's own license and terms before reusing it.
+**Dataset** — Pogorelov, K., et al. (2017). *KVASIR: A multi-class image dataset for computer aided gastrointestinal disease detection.* Proceedings of ACM MMSys.
 
-Models are the Keras implementations of ResNet101V2 and EfficientNetB3 with ImageNet weights.
+**Models** — Keras implementations of ResNet101V2 and EfficientNetB3 with ImageNet weights.
+
+The code license is pending. The Kvasir dataset has separate terms. Check those terms before reusing or redistributing the images.
 
 ## Author
 
-[Your name], [your organization], [your email]
+**Chandan MHJ**
 
-## License
-
-Add a license of your choice before publishing, for example MIT for the code. This does not cover the dataset.
+[![GitHub](https://img.shields.io/badge/GitHub-chandanmhj-181717?logo=github&logoColor=white)](https://github.com/chandanmhj)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-chandanmhj-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/chandanmhj)
+[![Website](https://img.shields.io/badge/Website-chandanmhj.in-000000?logo=googlechrome&logoColor=white)](https://chandanmhj.in)
