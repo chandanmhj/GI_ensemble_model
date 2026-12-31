@@ -1,5 +1,7 @@
 <h1 align="center">GI Endoscopy Image Classification</h1>
 
+Compare gastrointestinal image classifiers using calibration metrics, model size and Grad-CAM visualizations.
+
 <p align="center">
   Compare two deep learning models on eight types of gastrointestinal endoscopy images and flag low-confidence predictions for review.
 </p>
